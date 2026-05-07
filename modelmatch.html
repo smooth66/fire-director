@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ModelMatch AI — Compare AI Models</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #111827;
+      color: #f9fafb;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    h1 {
+      font-size: 2.5rem;
+      font-weight: 700;
+      text-align: center;
+      color: #60a5fa;
+      margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: #9ca3af;
+      margin-bottom: 3rem;
+    }
+
+    /* Selection buttons */
+    .selector {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 3rem;
+    }
+
+    .selector-btn {
+      padding: 0.5rem 1.25rem;
+      border-radius: 9999px;
+      border: 1px solid #4b5563;
+      background: #1f2937;
+      color: #f9fafb;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: background 0.2s, border-color 0.2s, color 0.2s;
+    }
+
+    .selector-btn:hover { border-color: #60a5fa; }
+
+    .selector-btn.active {
+      background: #2563eb;
+      border-color: #60a5fa;
+    }
+
+    /* Comparison table */
+    .table-wrapper { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+    }
+
+    th, td {
+      padding: 1rem;
+      border: 1px solid #374151;
+    }
+
+    thead tr { background: #1f2937; }
+
+    th { font-weight: 600; }
+    th.model-name { font-size: 1.2rem; color: #93c5fd; }
+
+    td.label { font-weight: 600; }
+    td.price  { color: #4ade80; }
+    td.rating { color: #facc15; }
+    td.usecase { font-style: italic; }
+
+    .features-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .feature-tag {
+      background: #1e3a5f;
+      color: #93c5fd;
+      border-radius: 4px;
+      padding: 0.15rem 0.5rem;
+      font-size: 0.8rem;
+    }
+
+    /* Empty state */
+    .empty {
+      text-align: center;
+      color: #6b7280;
+      margin-top: 2.5rem;
+    }
+
+    /* Responsive: stack columns on narrow screens */
+    @media (max-width: 600px) {
+      body { padding: 1rem; }
+      h1   { font-size: 1.8rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <h1>ModelMatch AI</h1>
+  <p class="subtitle">Compare the world's best AI models side-by-side.</p>
+
+  <div class="selector" id="selector"></div>
+
+  <div class="table-wrapper">
+    <table id="comparison-table" style="display:none;">
+      <thead>
+        <tr id="header-row">
+          <th>Feature</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td class="label">Provider</td></tr>
+        <tr><td class="label">Price (per 1M In/Out)</td></tr>
+        <tr><td class="label">Context Window</td></tr>
+        <tr><td class="label">Best Use Case</td></tr>
+        <tr><td class="label">Key Features</td></tr>
+        <tr><td class="label">User Rating</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="empty" id="empty-msg">Select up to 3 models above to compare them.</p>
+
+  <script>
+    const MODEL_DATA = [
+      {
+        id: 1, name: "GPT-4o", provider: "OpenAI",
+        priceIn: 5.00, priceOut: 15.00,
+        context: "128k",
+        features: ["Vision", "Web", "Code"],
+        useCase: "General Purpose",
+        rating: 4.8
+      },
+      {
+        id: 2, name: "Claude 3.5 Sonnet", provider: "Anthropic",
+        priceIn: 3.00, priceOut: 15.00,
+        context: "200k",
+        features: ["Artifacts", "Code", "Reasoning"],
+        useCase: "Coding & Nuance",
+        rating: 4.9
+      },
+      {
+        id: 3, name: "Gemini 1.5 Pro", provider: "Google",
+        priceIn: 3.50, priceOut: 10.50,
+        context: "2M",
+        features: ["Massive Context", "Vision", "Google Ecosystem"],
+        useCase: "Large Document Analysis",
+        rating: 4.6
+      },
+    ];
+
+    let selected = [];
+
+    const selectorEl   = document.getElementById('selector');
+    const tableEl      = document.getElementById('comparison-table');
+    const emptyMsgEl   = document.getElementById('empty-msg');
+    const headerRow    = document.getElementById('header-row');
+    const bodyRows     = tableEl.querySelectorAll('tbody tr');
+
+    // Rows map: index → cell renderer
+    const ROW_RENDERERS = [
+      m => m.provider,
+      m => `<span class="price">$${m.priceIn.toFixed(2)} / $${m.priceOut.toFixed(2)}</span>`,
+      m => m.context,
+      m => `<span class="usecase">${m.useCase}</span>`,
+      m => `<span class="features-list">${m.features.map(f => `<span class="feature-tag">${f}</span>`).join('')}</span>`,
+      m => `<span class="rating">⭐ ${m.rating}</span>`,
+    ];
+
+    function render() {
+      // Remove old model columns from header
+      headerRow.querySelectorAll('.model-col').forEach(el => el.remove());
+      // Remove old model columns from body rows
+      bodyRows.forEach(row => row.querySelectorAll('.model-col').forEach(el => el.remove()));
+
+      if (selected.length === 0) {
+        tableEl.style.display = 'none';
+        emptyMsgEl.style.display = '';
+        return;
+      }
+
+      tableEl.style.display = '';
+      emptyMsgEl.style.display = 'none';
+
+      selected.forEach(id => {
+        const m = MODEL_DATA.find(x => x.id === id);
+
+        const th = document.createElement('th');
+        th.className = 'model-col model-name';
+        th.textContent = m.name;
+        headerRow.appendChild(th);
+
+        bodyRows.forEach((row, i) => {
+          const td = document.createElement('td');
+          td.className = 'model-col';
+          td.innerHTML = ROW_RENDERERS[i](m);
+          row.appendChild(td);
+        });
+      });
+    }
+
+    // Build selector buttons
+    MODEL_DATA.forEach(model => {
+      const btn = document.createElement('button');
+      btn.className = 'selector-btn';
+      btn.textContent = model.name;
+      btn.dataset.id = model.id;
+
+      btn.addEventListener('click', () => {
+        const id = model.id;
+        if (selected.includes(id)) {
+          selected = selected.filter(x => x !== id);
+          btn.classList.remove('active');
+        } else if (selected.length < 3) {
+          selected.push(id);
+          btn.classList.add('active');
+        }
+        render();
+      });
+
+      selectorEl.appendChild(btn);
+    });
+
+    render();
+  </script>
+</body>
+</html>
